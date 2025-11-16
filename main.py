@@ -19,7 +19,7 @@ if hp.get("load_model"):
     print(f"[INFO] Evaluation mode. Using model from {hp['load_model']}")
     evaluate.run(hp, device)
 else:
-    print("[INFO] Training mode.")
+    print(f"[INFO] Training mode in device {device}.")
     if hp.get("agent_name") == "A2OCPPO":
         print("[INFO] Using PPO training loop.")
         train_ppo.run(hp, device)

@@ -32,11 +32,11 @@ class A2OCPPO(A2OCBaseAgent):
     ):
         super().__init__(n_features, n_actions, device)
 
+        self.device = device
         self.alpha = 1.0
         self.current_frame = 0
         self.total_frames = total_frames
         self.use_alpha = use_alpha
-
         self.n_envs = n_envs
         self.n_options = n_options
         self.atari_mode = atari_mode
@@ -45,7 +45,6 @@ class A2OCPPO(A2OCBaseAgent):
         self.eta_max = eta_max
         self.termination_regularizer = termination_regularizer
 
-        # PPO params
         self.ppo_epochs = ppo_epochs
         self.clip_epsilon = clip_epsilon
         self.minibatch_size = minibatch_size
@@ -59,9 +58,9 @@ class A2OCPPO(A2OCBaseAgent):
             self.flattened_size = 64 * 7 * 7
             self.fc_features = nn.Linear(self.flattened_size, 512)
 
-            self.critic = nn.Linear(512, n_options).to(device)
-            self.actor = nn.Linear(512, n_options * n_actions).to(device)
-            self.termination = nn.Linear(512, n_options).to(device)
+            self.critic = nn.Linear(512, n_options)
+            self.actor = nn.Linear(512, n_options * n_actions)
+            self.termination = nn.Linear(512, n_options)
 
             trunk_params = (
                 list(self.conv1.parameters())
@@ -72,7 +71,7 @@ class A2OCPPO(A2OCBaseAgent):
 
             self.optim = optim.Adam(
                 [
-                    {"params": trunk_params, "lr": actor_lr, "initial_lr": actor_lr},  # === ADDED initial_lr ===
+                    {"params": trunk_params, "lr": actor_lr, "initial_lr": actor_lr},
                     {"params": self.actor.parameters(), "lr": actor_lr, "initial_lr": actor_lr},
                     {"params": self.critic.parameters(), "lr": critic_lr, "initial_lr": critic_lr},
                     {"params": self.termination.parameters(), "lr": termination_lr, "initial_lr": termination_lr},
@@ -82,7 +81,7 @@ class A2OCPPO(A2OCBaseAgent):
                 weight_decay=0,
             )
 
-        if not self.atari_mode:
+        else:
             hidden_units = (256, 256)
             self.hidden_layers = nn.Sequential(
                 nn.Linear(n_features, hidden_units[0]),
@@ -90,9 +89,10 @@ class A2OCPPO(A2OCBaseAgent):
                 nn.Linear(hidden_units[0], hidden_units[1]),
                 nn.ReLU(),
             )
-            self.critic = nn.Linear(hidden_units[1], self.n_options).to(self.device)
-            self.actor = nn.Linear(hidden_units[1], self.n_options * self.n_actions).to(self.device)
-            self.termination = nn.Linear(hidden_units[1], self.n_options).to(self.device)
+
+            self.critic = nn.Linear(hidden_units[1], self.n_options)
+            self.actor = nn.Linear(hidden_units[1], self.n_options * self.n_actions)
+            self.termination = nn.Linear(hidden_units[1], self.n_options)
 
             trunk_params = list(self.hidden_layers.parameters())
             self.optim = optim.Adam(
@@ -106,6 +106,8 @@ class A2OCPPO(A2OCBaseAgent):
                 eps=1e-8,
                 weight_decay=0,
             )
+
+        self.to(device)
 
     def update_alpha(self):
         self.alpha = max(0.0, 1.0 - self.current_frame / self.total_frames)
