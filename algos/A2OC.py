@@ -24,6 +24,7 @@ class A2OC(A2OCBaseAgent):
         termination_regularizer: float = 0,
     ):
         super().__init__(n_features, n_actions, device)
+        self.to(device)
         self.n_envs = n_envs
         self.n_options = n_options
         self.atari_mode = atari_mode
