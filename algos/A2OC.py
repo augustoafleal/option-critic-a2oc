@@ -24,7 +24,6 @@ class A2OC(A2OCBaseAgent):
         termination_regularizer: float = 0,
     ):
         super().__init__(n_features, n_actions, device)
-        self.to(device)
         self.n_envs = n_envs
         self.n_options = n_options
         self.atari_mode = atari_mode
@@ -41,30 +40,11 @@ class A2OC(A2OCBaseAgent):
             self.flattened_size = 64 * 7 * 7
             self.fc_features = nn.Linear(self.flattened_size, 512)
 
-            self.critic = nn.Linear(512, n_options).to(device)
-            self.actor = nn.Linear(512, n_options * n_actions).to(device)
-            self.termination = nn.Linear(512, n_options).to(device)
+            self.critic = nn.Linear(512, n_options)
+            self.actor = nn.Linear(512, n_options * n_actions)
+            self.termination = nn.Linear(512, n_options)
 
-            trunk_params = (
-                list(self.conv1.parameters())
-                + list(self.conv2.parameters())
-                + list(self.conv3.parameters())
-                + list(self.fc_features.parameters())
-            )
-
-            self.optim = optim.Adam(
-                [
-                    {"params": trunk_params, "lr": actor_lr},
-                    {"params": self.actor.parameters(), "lr": actor_lr},
-                    {"params": self.critic.parameters(), "lr": critic_lr},
-                    {"params": self.termination.parameters(), "lr": termination_lr},
-                ],
-                betas=(0.9, 0.999),
-                eps=1e-8,
-                weight_decay=0,
-            )
-
-        if not self.atari_mode:
+        else:
             hidden_units = (256, 256)
             self.hidden_layers = nn.Sequential(
                 nn.Linear(n_features, hidden_units[0]),
@@ -72,22 +52,34 @@ class A2OC(A2OCBaseAgent):
                 nn.Linear(hidden_units[0], hidden_units[1]),
                 nn.ReLU(),
             )
-            self.critic = nn.Linear(hidden_units[1], self.n_options).to(self.device)
-            self.actor = nn.Linear(hidden_units[1], self.n_options * self.n_actions).to(self.device)
-            self.termination = nn.Linear(hidden_units[1], self.n_options).to(self.device)
 
-            trunk_params = list(self.hidden_layers.parameters())
-            self.optim = optim.Adam(
-                [
-                    {"params": trunk_params, "lr": actor_lr},
-                    {"params": self.actor.parameters(), "lr": actor_lr},
-                    {"params": self.critic.parameters(), "lr": critic_lr},
-                    {"params": self.termination.parameters(), "lr": termination_lr},
-                ],
-                betas=(0.9, 0.999),
-                eps=1e-8,
-                weight_decay=0,
+            self.critic = nn.Linear(hidden_units[1], n_options)
+            self.actor = nn.Linear(hidden_units[1], n_options * n_actions)
+            self.termination = nn.Linear(hidden_units[1], n_options)
+
+        self.to(device)
+
+        if self.atari_mode:
+            trunk_params = (
+                list(self.conv1.parameters())
+                + list(self.conv2.parameters())
+                + list(self.conv3.parameters())
+                + list(self.fc_features.parameters())
             )
+        else:
+            trunk_params = list(self.hidden_layers.parameters())
+
+        self.optim = optim.Adam(
+            [
+                {"params": trunk_params, "lr": actor_lr},
+                {"params": self.actor.parameters(), "lr": actor_lr},
+                {"params": self.critic.parameters(), "lr": critic_lr},
+                {"params": self.termination.parameters(), "lr": termination_lr},
+            ],
+            betas=(0.9, 0.999),
+            eps=1e-8,
+            weight_decay=0,
+        )
 
     def forward(self, x: np.ndarray) -> torch.Tensor:
         if isinstance(x, np.ndarray):
