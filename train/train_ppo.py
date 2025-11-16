@@ -21,7 +21,7 @@ def linear_epsilon_decay(epsilon_start, epsilon_min, current_frame, frames_decay
     return epsilon_start + ratio * (epsilon_min - epsilon_start)
 
 
-def make_gym_atari_env(env_id, num_envs, frame_skip=4, stack_size=4, render_mode=None):
+def make_gym_atari_env(env_id, num_envs, is_atari_fire_reset_env, frame_skip=4, stack_size=4, render_mode=None):
     def make_single_env():
         def _init():
             env = gym.make(
@@ -41,7 +41,8 @@ def make_gym_atari_env(env_id, num_envs, frame_skip=4, stack_size=4, render_mode
                 noop_max=30,
                 screen_size=84,
             )
-            env = FireResetEnv(env)
+            if is_atari_fire_reset_env:
+                env = FireResetEnv(env)
             env = FrameStackObservation(env, stack_size=stack_size)
             return env
 
@@ -65,6 +66,7 @@ def run(hp, device):
         envs = make_gym_atari_env(
             hp["env_name"],
             hp["n_envs"],
+            hp["is_atari_fire_reset_env"],
             frame_skip=hp["frame_skip"],
             stack_size=hp["stack_size"],
             render_mode=hp["render_mode"],
