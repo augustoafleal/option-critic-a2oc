@@ -90,6 +90,7 @@ def run(hp, device):
         header=["training_step", "critic_loss", "actor_loss", "termination_loss", "entropy"],
     )
 
+    agent_name = hp["agent_name"]
     agent = A2OCFactory.create(
         agent_name=hp["agent_name"],
         n_features=n_features,
