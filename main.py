@@ -16,6 +16,8 @@ with open(args.config, "r") as f:
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 if hp.get("load_model"):
+    if hp.get("agent_name") != "A2OC":
+        raise ValueError(f"Evaluation mode not enable for agent: {hp.get('agent_name')}")
     print(f"[INFO] Evaluation mode. Using model from {hp['load_model']}")
     evaluate.run(hp, device)
 else:
@@ -26,3 +28,5 @@ else:
     elif hp.get("agent_name") == "A2OC":
         print("[INFO] Using A2OC training loop.")
         train.run(hp, device)
+    else:
+        raise ValueError(f"Unknown agent name: {hp.get('agent_name')}")

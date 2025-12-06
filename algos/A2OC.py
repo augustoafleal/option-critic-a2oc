@@ -154,7 +154,6 @@ class A2OC(A2OCBaseAgent):
         gae = torch.zeros(self.n_envs, device=device)
 
         for t in reversed(range(T - 1)):
-            # Regular GAE calculation
             next_q_values = value_preds[t + 1].gather(1, current_options[t + 1].unsqueeze(1).long()).squeeze(1)
             current_q_values = value_preds[t].gather(1, current_options[t].unsqueeze(1).long()).squeeze(1)
 
@@ -162,14 +161,12 @@ class A2OC(A2OCBaseAgent):
             gae = td_error + gamma * lam * masks[t] * gae
             advantages[t] = gae
 
-            # ================= Termination Loss ================= #
-            next_q = value_preds[t + 1]  # Q(s_{t+1}, .)
+            next_q = value_preds[t + 1]
             current_option = current_options[t].long()
 
-            q_next_option = next_q.gather(1, current_option.unsqueeze(1)).squeeze(1)  # Q(s_{t+1}, o_t)
+            q_next_option = next_q.gather(1, current_option.unsqueeze(1)).squeeze(1)
             max_next_q = next_q.max(dim=1)[0]
 
-            # Advantage-based deliberation cost
             if self.is_advantage_based:
                 eta_min, eta_max = 0.01, 0.1
                 rho = 1.0
@@ -179,9 +176,6 @@ class A2OC(A2OCBaseAgent):
                 m = delta / (delta + rho)
                 eta_t = eta_min + (eta_max - eta_min) * (1 - m)
 
-                # logger(f"{delta[0]};{eta_t[0]}", "advantage_based_log.csv")
-
-                # Termination advantage with eta_t
                 termination_advantage = (q_next_option - max_next_q) + eta_t
             else:
                 termination_advantage = q_next_option - max_next_q + self.termination_regularizer
@@ -193,70 +187,10 @@ class A2OC(A2OCBaseAgent):
         valid_steps = masks[: T - 1].sum() + 1e-8
         termination_loss = termination_loss / valid_steps
 
-        # Critic + Actor loss
         critic_loss = advantages.pow(2).mul(0.5).mean()
         actor_loss = -(advantages.detach() * action_log_probs).mean() - ent_coef * entropy.mean()
 
         return critic_loss, actor_loss, termination_loss
-
-    """
-    def get_losses(
-        self,
-        rewards: torch.Tensor,
-        action_log_probs: torch.Tensor,
-        value_preds: torch.Tensor,
-        entropy: torch.Tensor,
-        masks: torch.Tensor,
-        gamma: float,
-        lam: float,
-        ent_coef: float,
-        device: torch.device,
-        ep_termination_probs_selected: torch.Tensor,
-        current_options: torch.Tensor,
-        ep_states: torch.Tensor,
-    ):
-
-        T = len(rewards)
-        advantages = torch.zeros(T, self.n_envs, device=device)
-        termination_loss = 0
-        gae = torch.zeros(self.n_envs, device=device)
-
-        for t in reversed(range(T - 1)):
-            next_q_values = value_preds[t + 1].gather(1, current_options[t + 1].unsqueeze(1).long()).squeeze(1)
-            current_q_values = value_preds[t].gather(1, current_options[t].unsqueeze(1).long()).squeeze(1)
-
-            td_error = rewards[t] + gamma * masks[t] * next_q_values - current_q_values
-            gae = td_error + gamma * lam * masks[t] * gae
-            advantages[t] = gae
-
-            next_q = value_preds[t + 1]
-            current_option = current_options[t].long()
-            q_next_option = next_q.gather(1, current_option.unsqueeze(1)).squeeze(1)
-            max_next_q = next_q.max(dim=1)[0]
-
-            if self.is_advantage_based:
-                rho = 1.0
-                v_s = value_preds[t].max(dim=1)[0].detach()
-                q_so = current_q_values.detach()
-                delta = torch.clamp(v_s - q_so, min=0.0)
-                m = delta / (delta + rho)
-                eta_t = self.eta_min + (self.eta_max - self.eta_min) * (1 - m)
-                termination_advantage = (q_next_option - max_next_q) + eta_t
-            else:
-                termination_advantage = q_next_option - max_next_q
-
-            termination_probs = ep_termination_probs_selected[t + 1]
-            termination_loss_t = termination_probs * termination_advantage * masks[t]
-            termination_loss = termination_loss + termination_loss_t.mean()
-
-        valid_steps = masks[: T - 1].sum() + 1e-8
-        termination_loss = termination_loss / valid_steps
-
-        critic_loss = advantages.pow(2).mul(0.5).mean()
-        actor_loss = -(advantages.detach() * action_log_probs).mean() - ent_coef * entropy.mean()
-
-        return critic_loss, actor_loss, termination_loss
-    """
 
     def update_parameters(self, critic_loss, actor_loss, termination_loss):
         self.optim.zero_grad()
