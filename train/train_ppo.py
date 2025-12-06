@@ -103,6 +103,7 @@ def run(hp, device):
         termination_lr=hp["termination_lr"],
         n_envs=hp["n_envs"],
         n_options=hp["n_options"],
+        atari_mode=hp["atari_mode"],
         is_advantage_based=hp["is_advantage_based"],
         eta_min=hp["eta_min"],
         eta_max=hp["eta_max"],
@@ -126,10 +127,17 @@ def run(hp, device):
     states, _ = envs.reset()
     training_step = 0
     total_frames = 0
-    target_frames = hp["target_frames"]
-    start_time = time.time()
+    print_interval = 10
+    iteration_counter = 0
 
-    # critic_losses, actor_losses, termination_losses, entropies = [], [], [], []
+    if hp["atari_mode"]:
+        target = hp["target_frames"]
+        progress_metric = 0
+    else:
+        target = hp["target_episodes"]
+        progress_metric = 0
+
+    start_time = time.time()
 
     while True:
         ep_value_preds = torch.zeros(hp["n_steps_per_update"], hp["n_envs"], hp["n_options"], device=device)
@@ -236,47 +244,37 @@ def run(hp, device):
             device=device,
         )
 
-        # critic_loss = torch.tensor(0.0)
-        # actor_loss = torch.tensor(0.0)
-        # termination_loss = torch.tensor(0.0)
-        #
-        # loss_logger.log(
-        #    training_step,
-        #    critic_loss.detach().cpu().item(),
-        #    actor_loss.detach().cpu().item(),
-        #    termination_loss.detach().cpu().item(),
-        #    ep_entropy.detach().mean().cpu().item(),
-        # )
-
         if hp["atari_mode"]:
             total_frames += hp["n_envs"] * hp["n_steps_per_update"]
             progress_metric = total_frames
             elapsed_time = time.time() - start_time
-            frames_per_sec = total_frames / elapsed_time
-            eta_seconds = (target_frames - total_frames) / frames_per_sec if frames_per_sec > 0 else 0
+            frames_per_sec = total_frames / elapsed_time if elapsed_time > 0 else 0
+            eta_seconds = (target - total_frames) / frames_per_sec if frames_per_sec > 0 else 0
             eta_formatted = time.strftime("%H:%M:%S", time.gmtime(eta_seconds))
-            done_training = total_frames >= target_frames
+            done_training = total_frames >= target
         else:
-            progress_metric = sum(episode_counter)
-            eta_formatted = "-"
-            done_training = progress_metric >= target_episodes
+            progress_metric_per_env = np.array(episode_counter)
+            progress_metric = int(progress_metric_per_env.mean())
+            elapsed_time = time.time() - start_time
+            remaining_episodes_per_env = np.maximum(target - progress_metric_per_env, 0)
+            avg_remaining_episodes = remaining_episodes_per_env.mean()
+            episodes_per_sec = progress_metric / elapsed_time if elapsed_time > 0 else 0
+            eta_seconds = avg_remaining_episodes / episodes_per_sec if episodes_per_sec > 0 else 0
+            eta_formatted = time.strftime("%H:%M:%S", time.gmtime(eta_seconds))
+            done_training = np.all(progress_metric_per_env >= target)
 
-        if progress_metric % 5 == 0:
+        iteration_counter += 1
+
+        if iteration_counter % print_interval == 0:
             last_rewards_per_agent = [round(r, 2) for r in episode_rewards_print]
             mean_rewards = np.mean(episode_rewards_print)
             print(
                 f"\nTotal Steps: {training_step}, "
                 f"{'Frames' if hp['atari_mode'] else 'Episodes'}: {progress_metric}, ETA: {eta_formatted}, "
                 f"Last Reward per Agent: {[float(r) for r in last_rewards_per_agent]}, "
-                f"Epsilon: {round(epsilon,2) if hp['atari_mode'] else '-'}, "
-                f"Mean General Rewards: {round(mean_rewards,2)}, "
-                f"Alpha: {round(agent.alpha, 4)}, "
-                f"Learning rate: {round(agent.optim.param_groups[0]["lr"], 4)}"
+                f"Epsilon: {round(epsilon,2)}, "
+                f"Mean General Rewards: {round(mean_rewards,2)}"
             )
-
-        # critic_losses.append(critic_loss.detach().cpu().numpy())
-        # actor_losses.append(actor_loss.detach().cpu().numpy())
-        # entropies.append(ep_entropy.mean().detach().cpu().numpy())
 
         if done_training:
             print(f"\nTraining finished: reached {'target_frames' if hp['atari_mode'] else 'target_episodes'}.")

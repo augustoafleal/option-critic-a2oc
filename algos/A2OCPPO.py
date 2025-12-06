@@ -24,7 +24,6 @@ class A2OCPPO(A2OCBaseAgent):
         eta_min: float = 0.01,
         eta_max: float = 0.1,
         termination_regularizer: float = 0,
-        # --- PPO hyperparams ---
         ppo_epochs: int = 4,
         clip_epsilon: float = 0.2,
         minibatch_size: int = 64,
@@ -132,46 +131,34 @@ class A2OCPPO(A2OCBaseAgent):
         return x
 
     def select_action(self, x: np.ndarray, current_options: torch.Tensor, epsilon: float):
-        # Ensure current_options is a clean tensor
         current_options = current_options.to(self.device).long().view(-1)
 
-        # Forward
         x = self.forward(x)
-        state_values = self.critic(x)  # (n_envs, n_options)
+        state_values = self.critic(x)
 
-        # --- Termination ---
         termination_logits = self.termination(x)
-        termination_probs = torch.sigmoid(termination_logits)  # (n_envs, n_options)
-
+        termination_probs = torch.sigmoid(termination_logits)
         termination_dist = torch.distributions.Bernoulli(probs=termination_probs)
-        termination_sample = termination_dist.sample()  # (n_envs, n_options)
+        termination_sample = termination_dist.sample()
 
-        # termination for each env based on current option
         termination = termination_sample[torch.arange(self.n_envs, device=self.device), current_options].bool()
 
-        # --- Option selection ---
         random_new_options = torch.randint(0, self.n_options, (self.n_envs,), device=self.device)
 
         greedy_new_options = state_values.argmax(dim=1)
 
-        # ε-greedy between random and greedy options
         new_options = torch.where(
             torch.rand(self.n_envs, device=self.device) < epsilon,
             random_new_options,
             greedy_new_options,
         )
 
-        # Apply termination mask
         selected_options = torch.where(termination, new_options, current_options)
 
-        # ENSURE selected_options is int64 and correct shape
         selected_options = selected_options.long().view(-1)
 
-        # --- Action selection ---
-        # actor(x): (n_envs * n_options, n_actions)
         actions_all = self.actor(x).view(self.n_envs, self.n_options, self.n_actions)
 
-        # Select logits for each env’s chosen option
         action_logits = actions_all[torch.arange(self.n_envs, device=self.device), selected_options]
 
         action_probs = F.softmax(action_logits, dim=-1)
@@ -212,7 +199,6 @@ class A2OCPPO(A2OCBaseAgent):
 
         T = len(rewards)
 
-        # === Compute advantages using GAE ===
         advantages = torch.zeros(T, self.n_envs, device=device)
         gae = torch.zeros(self.n_envs, device=device)
         for t in reversed(range(T - 1)):
@@ -223,11 +209,9 @@ class A2OCPPO(A2OCBaseAgent):
             gae = td_error + gamma * lam * masks[t] * gae
             advantages[t] = gae
 
-        # returns = advantages + values (for chosen options)
-        values_for_chosen = value_preds.gather(2, current_options.unsqueeze(2).long()).squeeze(2)  # [T, n_envs]
+        values_for_chosen = value_preds.gather(2, current_options.unsqueeze(2).long()).squeeze(2)
         returns = advantages + values_for_chosen
 
-        # flatten time and env dims for PPO calculations
         flat_adv = advantages.view(-1)
         flat_adv = (flat_adv - flat_adv.mean()) / (flat_adv.std() + 1e-8)
 
@@ -238,7 +222,6 @@ class A2OCPPO(A2OCBaseAgent):
         flat_values = values_for_chosen.view(-1)
         flat_masks = masks.view(-1)
 
-        # ratio
         ratio = torch.exp(flat_new_log - flat_old_log)
         surr1 = ratio * flat_adv
         surr2 = torch.clamp(ratio, 1.0 - clip_epsilon, 1.0 + clip_epsilon) * flat_adv
@@ -249,7 +232,7 @@ class A2OCPPO(A2OCBaseAgent):
         termination_loss = 0.0
         for t in reversed(range(T - 1)):
 
-            next_q = value_preds[t + 1]  # [n_envs, n_options]
+            next_q = value_preds[t + 1]
             current_option = current_options[t].long()
 
             q_next_option = next_q.gather(1, current_option.unsqueeze(1)).squeeze(1)
@@ -296,15 +279,11 @@ class A2OCPPO(A2OCBaseAgent):
         for pg in self.optim.param_groups:
             pg["lr"] = pg["initial_lr"] * self.alpha
 
-        # =============================================================
-        # === COMPUTE α-ANNEALED CLIP EPSILON ===
         effective_clip = self.clip_epsilon * self.alpha
-        # =============================================================
 
         T = rewards.shape[0]
         batch_size = T * self.n_envs
 
-        # Safety check
         if ep_states is None or ep_actions is None:
             raise ValueError("ep_states and ep_actions must be provided to update_parameters().")
 
@@ -329,15 +308,10 @@ class A2OCPPO(A2OCBaseAgent):
         values_for_chosen = value_preds_det.gather(2, options_det.unsqueeze(2)).squeeze(2)
         returns = advantages + values_for_chosen
 
-        # Flatten for minibatches
         flat_adv = advantages.view(-1)
         flat_adv = (flat_adv - flat_adv.mean()) / (flat_adv.std() + 1e-8)
         flat_returns = returns.view(-1)
         flat_old_log = old_log_det.view(-1)
-
-        # ============================================
-        # 2. Compute Termination Loss ONCE
-        # ============================================
 
         termination_loss = 0.0
         for t in reversed(range(T - 1)):
@@ -365,10 +339,6 @@ class A2OCPPO(A2OCBaseAgent):
         valid_steps = masks_det[: T - 1].sum() + 1e-8
         termination_loss = termination_loss / valid_steps
 
-        # ============================================
-        # 3. PPO Minibatch Updates
-        # ============================================
-
         for epoch in range(self.ppo_epochs):
             perm = torch.randperm(batch_size, device=self.device)
 
@@ -382,7 +352,6 @@ class A2OCPPO(A2OCBaseAgent):
                 actions_mb = ep_actions[t_idx, e_idx].long()
                 options_mb = options_det[t_idx, e_idx].long()
 
-                # Forward pass
                 x = self.forward(states_mb)
                 logits_all = self.actor(x).view(-1, self.n_options, self.n_actions)
                 logits_mb = logits_all[range(len(options_mb)), options_mb]
@@ -395,7 +364,6 @@ class A2OCPPO(A2OCBaseAgent):
                 values_all = self.critic(x)
                 values_mb = values_all.gather(1, options_mb.unsqueeze(1)).squeeze(1)
 
-                # PPO ratio
                 mb_old_log = flat_old_log[mb_idx]
                 mb_adv = flat_adv[mb_idx]
                 mb_returns = flat_returns[mb_idx]
@@ -403,10 +371,7 @@ class A2OCPPO(A2OCBaseAgent):
                 ratio = torch.exp(new_log - mb_old_log)
                 surr1 = ratio * mb_adv
 
-                # =============================================================
-                # === USE α-ANNEALED CLIPPING HERE ===
                 surr2 = torch.clamp(ratio, 1 - effective_clip, 1 + effective_clip) * mb_adv
-                # =============================================================
 
                 actor_loss = -torch.min(surr1, surr2).mean() - ent_coef * entropy_mb
                 critic_loss = (mb_returns - values_mb).pow(2).mul(0.5).mean()
