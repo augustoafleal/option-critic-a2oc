@@ -81,14 +81,16 @@ def run(hp, device):
     n_actions = envs.single_action_space.n
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     env_name_clean = hp["env_name"].replace("/", "")
+    run_suffix = hp.get("run_suffix", "")
+    run_suffix = f"_{run_suffix}" if run_suffix else ""
 
     logger = Logger(
-        f"logs/episodes_log_{env_name_clean}_{timestamp}.csv",
+        f"logs/episodes_log_{env_name_clean}{run_suffix}_{timestamp}.csv",
         header=["worker", "episode", "total_steps", "total_reward", "epsilon", "option_lengths"],
     )
 
     loss_logger = Logger(
-        f"logs/losses_log_{env_name_clean}_{timestamp}.csv",
+        f"logs/losses_log_{env_name_clean}{run_suffix}_{timestamp}.csv",
         header=["training_step", "critic_loss", "actor_loss", "termination_loss", "entropy"],
     )
 
@@ -285,7 +287,7 @@ def run(hp, device):
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     env_name_clean = hp["env_name"].replace("/", "")
-    model_path = os.path.join(save_dir, f"{agent_name}_{env_name_clean}_{timestamp}.pth")
+    model_path = os.path.join(save_dir, f"{agent_name}_{env_name_clean}{run_suffix}_{timestamp}.pth")
 
     torch.save(agent.state_dict(), model_path)
     print(f"\n[INFO] Model saved successfully at: {model_path}")
