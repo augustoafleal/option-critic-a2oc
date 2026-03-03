@@ -168,7 +168,7 @@ class A2OC(A2OCBaseAgent):
             max_next_q = next_q.max(dim=1)[0]
 
             if self.is_advantage_based:
-                eta_min, eta_max = 0.01, 0.1
+                eta_min, eta_max = self.eta_min, self.eta_max
                 rho = 1.0
                 v_s = value_preds[t].max(dim=1)[0].detach()
                 q_so = current_q_values.detach()

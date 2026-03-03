@@ -75,6 +75,7 @@ The following table summarizes key hyperparameters. Some parameters are specific
 | `load_model`        | All               | Path to pretrained model to load |
 | `is_advantage_based`| All               | Whether termination advantage-based updates are used |
 | `eta_min` / `eta_max` | All             | Min/max eta for termination advantage calculation |
+| `n_runs`            | All               | Number of runs per eta_max when advantage-based is enabled |
 | `termination_regularizer` | All          | Regularization term for termination loss |
 | `target_frames`     | Atari only        | Number of frames to train for Atari environments |
 | `target_episodes`   | Classic only      | Number of episodes to train for classic Gymnasium environments |
@@ -113,6 +114,7 @@ Config file example:
     "is_advantage_based": true,
     "eta_min": 0.01,
     "eta_max": 0.1,
+    "n_runs": 1,
     "termination_regularizer": 0.01,
     "target_frames": 50000000,
     "target_episodes": 1000,
@@ -145,4 +147,5 @@ It automatically handles **ETA calculation**, logging of **rewards, losses, opti
 - Agents are fully compatible with **vectorized environments** (`SyncVectorEnv`) for efficient parallel training.  
 - The ETA calculation is adaptive for **Atari (frames)** and **Gymnasium classic (episodes)**, considering per-environment progress to ensure accurate estimation.  
 - Both **A2OC** and **A2OCPPO** support **advantage-based termination updates**, configurable via `is_advantage_based`.  
+- When `is_advantage_based` is true, `eta_max` can be a list; each value runs `n_runs` times.  
 - Logging includes **CSV files for episodes and losses** for post-training analysis.
